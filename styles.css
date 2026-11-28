@@ -116,8 +116,6 @@ button.answer:not(:disabled):hover, .answer.selected { border-color: #7552ce; ba
 .answer.correct .letter { background: #d9f0c4; color: #245913; }
 .answer small { display: block; margin-top: .27rem; color: var(--ink-soft); font-size: .875rem; line-height: 1.4; }
 .answer-copy { flex: 1; min-width: 0; }
-.voter-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .45rem; }
-.voter-list span { padding: .2rem .48rem; border: 1px solid var(--line); border-radius: 8px; background: var(--white); font-size: .875rem; font-weight: 650; }
 .missed { padding: .75rem 1rem; }
 .question-actions { flex-wrap: wrap; }
 .question-actions .primary { margin-left: auto; }
@@ -127,6 +125,7 @@ button.answer:not(:disabled):hover, .answer.selected { border-color: #7552ce; ba
 .answer.correct .vote-track { background: #d9eacd; }
 .answer.correct .vote-track > span { background: #4b842b; }
 .ranking-track { grid-column: 2 / -1; }
+.score-update .ranking-track > span { animation: none; }
 @keyframes grow-score { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .rank-screen { max-width: 900px; margin-inline: auto; }
@@ -144,6 +143,14 @@ button.answer:not(:disabled):hover, .answer.selected { border-color: #7552ce; ba
 .ranking { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .ranking li { display: grid; grid-template-columns: minmax(42px, auto) 1fr auto; align-items: center; gap: 12px; padding: .75rem 1rem; background: var(--white); border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
 .ranking .mine { border-color: #8f72d4; background: #f0eaff; }
+.rank-name { min-width: 0; }
+.rank-figures { display: flex; align-items: center; gap: clamp(6px, 2vw, 16px); }
+.rank-crowns { display: inline-flex; align-items: center; gap: 4px; font-size: .9rem; font-weight: 750; white-space: nowrap; }
+.crown-earned { animation: crown-pop .48s ease-out both; }
+.rank-gain { grid-column: 2 / -1; color: var(--ink-soft); font-size: .875rem; }
+.rank-gain strong { color: var(--violet-deep); }
+#ranking-status:empty { display: none; }
+@keyframes crown-pop { 0%, 100% { transform: scale(1); } 43% { transform: scale(1.25); } }
 .place { font-weight: 800; color: var(--violet-deep); }
 .score { font-family: Consolas, monospace; font-size: 1.15rem; font-weight: 700; white-space: nowrap; }
 .score small { font-size: .84rem; color: var(--ink-soft); }

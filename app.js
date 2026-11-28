@@ -21,7 +21,6 @@ let state;
 let screenKey;
 let busy = false;
 let revision = 0;
-let previousRanking = [];
 let roundNotice;
 let shareBase = location.href;
 let homeMessage = "";
@@ -96,7 +95,6 @@ function pageUrl(path) {
 function home(code = initialCode) {
   const prefilled = backendAvailable && codePattern.test(code) ? code : "";
   screenKey = null;
-  previousRanking = [];
   connection.textContent = presenterPage ? "Presenter panel" : backendAvailable ? "Live quiz" : "Quiz homepage";
   fullscreen.hidden = true;
   leave.hidden = true;
@@ -107,7 +105,7 @@ function home(code = initialCode) {
         <p class="eyebrow">${presenterPage ? "Presenter panel" : "Interactive audience quiz"}</p>
         <h1>Smart Shortcut<br>or <em>Mental Trap?</em></h1>
         <p class="intro">How do you stay in control of your thinking when you use AI?</p>
-        <div class="hero-meta"><span>7 questions</span><span>100 pts per correct answer</span></div>
+        <div class="hero-meta"><span>7 questions</span><span>100 base points + speed bonuses</span></div>
       </div>
       <div class="entry">
         ${!presenterPage ? `<form id="join-form" class="card join-card">
@@ -229,13 +227,8 @@ function question(host) {
         <p id="round-note" class="muted" aria-live="polite"></p>
         ${host && revealed ? '<button class="button primary" data-action="ranking">Show points</button>' : ""}
       </div>
-      ${revealed && host && state.missed ? `<div class="missed card"><strong>No answer · ${state.missed}</strong>
-        <div class="voter-list">${voterChips(state.missedNames)}</div></div>` : ""}
+      ${revealed && state.missed ? `<div class="missed card"><strong>No answer · ${state.missed}</strong></div>` : ""}
     </section>`;
-}
-
-function voterChips(names) {
-  return names.map(name => `<span>${escapeHtml(name)}</span>`).join("");
 }
 
 function bar(value, maximum, kind) {
@@ -254,7 +247,6 @@ function answerCards(host) {
     const breakdown = revealed ? `
       <span class="vote-result">${votes} ${votes === 1 ? "vote" : "votes"}</span>
       ${bar(votes, Math.max(1, state.count - state.missed), "vote-track")}
-      ${host && votes ? `<span class="voter-list">${voterChips(state.voters[index])}</span>` : ""}
     ` : "";
     return `
       <${tag} class="answer answer-${index} ${correct ? "correct" : ""} ${selected ? "selected" : ""}"
@@ -271,11 +263,25 @@ function rankScreen(host) {
     <section class="phase rank-screen">
       <p class="eyebrow">${complete ? `${state.total} of ${state.total} questions complete` : `After question ${state.index + 1} of ${state.total}`}</p>
       <h1>${complete ? "Final results" : "Total points"}</h1>
+      ${complete ? "" : '<p id="ranking-status" class="muted" role="status"></p>'}
       ${!host ? '<p id="your-rank" class="muted"></p>' : ""}
       <div id="podium"></div>
       <ol class="ranking" id="ranking" aria-label="Leaderboard"></ol>
       ${host ? `<div class="rank-actions"><button class="button primary" data-action="${complete ? "again" : "advance"}">${complete ? "Back to panel" : nextQuestionLabel()}</button></div>` : ""}
     </section>`;
+}
+
+function roundGain(gain) {
+  if (!gain?.points) return "";
+  const bonuses = [
+    gain.speedBonus && `Speed +${gain.speedBonus}`,
+    gain.firstBonus && `First correct +${gain.firstBonus}`,
+  ].filter(Boolean);
+  return `<span class="rank-gain"><strong>+${gain.points} pts</strong>${bonuses.length ? ` · ${bonuses.join(" · ")}` : ""}</span>`;
+}
+
+function crownsBadge(count) {
+  return `<span class="rank-crowns" aria-label="${count} ${count === 1 ? "crown" : "crowns"}"><span aria-hidden="true">👑</span> <span class="crown-count">${count}</span></span>`;
 }
 
 function updateRank() {
@@ -289,34 +295,77 @@ function updateRank() {
   const mine = ranking.find(entry => entry.id === state.me?.id);
   if (mine) document.querySelector("#your-rank").textContent = `Your position: #${mine.rank} · ${mine.score} pts`;
   if (state.phase === "finished") {
-    podium.innerHTML = `<div class="podium">${ranking.slice(0, 3).map(({ rank, name, score }, place) => `
+    podium.innerHTML = `<div class="podium">${ranking.slice(0, 3).map(({ rank, name, score, crowns }, place) => `
       <div class="podium-place place-${place + 1} podium-level-${rank}"><span class="podium-rank">#${rank}</span>
-      <strong>${escapeHtml(name)}</strong><span>${score} pts</span></div>`).join("")}</div>`;
+      <strong>${escapeHtml(name)}</strong><span>${score} pts</span>${crownsBadge(crowns ?? 0)}</div>`).join("")}</div>`;
   }
-  const byId = new Map(ranking.map(row => [row.id, row]));
-  const orderBefore = previousRanking.filter(id => byId.has(id));
-  const ids = ranking.map(row => row.id);
-  if (orderBefore.length !== ids.length) orderBefore.splice(0, orderBefore.length, ...ids);
-  const elements = new Map(ranking.map(row => {
+  const animate = !reducedMotion.matches && state.phase === "ranking" && ranking.every(row => row.previous);
+  const maximum = state.total * (state.maxPoints || state.points);
+  const entries = ranking.map(row => {
     const element = document.createElement("li");
     if (row.id === mine?.id) element.classList.add("mine");
-    element.innerHTML = `<span class="place">#${row.rank}</span><strong>${escapeHtml(row.name)}</strong><span class="score">${row.score} <small>pts</small></span>
-      ${bar(row.score, state.total * state.points, "ranking-track")}`;
-    return [row.id, element];
-  }));
-  rows.replaceChildren(...orderBefore.map(id => elements.get(id)));
-  const previousY = new Map(orderBefore.map(id => [id, elements.get(id).getBoundingClientRect().top]));
-  rows.replaceChildren(...ids.map(id => elements.get(id)));
-  if (!reducedMotion.matches) ids.slice(0, 15).forEach((id, index) => {
-    const row = elements.get(id);
-    const offset = previousY.get(id) - row.getBoundingClientRect().top;
-    row.animate([{ transform: `translateY(${offset || 12}px)`, opacity: offset ? 1 : 0.4 },
-      { transform: "translateY(0)", opacity: 1 }], {
-      duration: offset ? 620 : 300, delay: offset ? 0 : Math.min(index * 40, 320),
-      easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards",
-    });
+    const gain = row.gain?.points ?? 0;
+    const start = animate ? row.score - gain : row.score;
+    const initialRank = animate ? row.previous.rank : row.rank;
+    const crowns = row.crowns ?? 0;
+    element.innerHTML = `<span class="place">#${initialRank}</span><strong class="rank-name">${escapeHtml(row.name)}</strong>
+      <span class="rank-figures">${crownsBadge(crowns - (animate && gain > 0 ? 1 : 0))}
+        <span class="score"><span class="point-total">${start}</span> <small>pts</small></span>
+      </span>
+      ${bar(start, maximum, "ranking-track")}
+      ${roundGain(row.gain)}`;
+    return { row, element, start, gain };
   });
-  previousRanking = ids;
+  const initialOrder = animate ? entries.slice().sort((a, b) => a.row.previous.position - b.row.previous.position) : entries;
+  rows.replaceChildren(...initialOrder.map(entry => entry.element));
+  if (animate) animateRanking(rows, entries, maximum, mine);
+}
+
+function animateRanking(rows, entries, maximum, mine) {
+  const status = document.querySelector("#ranking-status");
+  const next = document.querySelector(".rank-actions button");
+  if (next) next.disabled = true;
+  status.textContent = "Adding this round’s points…";
+  if (mine) {
+    document.querySelector("#your-rank").textContent = `Your position: #${mine.previous.rank} · ${mine.score - mine.gain.points} pts`;
+  }
+  rows.classList.add("score-update");
+  const started = performance.now();
+  function tick(now) {
+    if (!rows.isConnected) return;
+    const progress = Math.min(1, (now - started) / 650);
+    const eased = 1 - (1 - progress) ** 3;
+    for (const { element, start, gain } of entries) {
+      const current = start + Math.round(gain * eased);
+      element.querySelector(".point-total").textContent = current;
+      element.querySelector(".ranking-track > span").style.width = `${(current / maximum) * 100}%`;
+    }
+    if (progress < 1) requestAnimationFrame(tick);
+    else reorderRanking(rows, entries, status, next, mine);
+  }
+  requestAnimationFrame(tick);
+}
+
+async function reorderRanking(rows, entries, status, next, mine) {
+  const offsets = new Map(entries.map(({ element }) => [element, element.getBoundingClientRect().top]));
+  rows.replaceChildren(...entries.map(entry => entry.element));
+  const animations = [];
+  for (const { row, element, gain } of entries) {
+    element.querySelector(".place").textContent = `#${row.rank}`;
+    const badge = element.querySelector(".rank-crowns");
+    badge.querySelector(".crown-count").textContent = row.crowns;
+    badge.setAttribute("aria-label", `${row.crowns} ${row.crowns === 1 ? "crown" : "crowns"}`);
+    if (gain > 0) badge.classList.add("crown-earned");
+    const distance = offsets.get(element) - element.getBoundingClientRect().top;
+    if (distance) animations.push(element.animate([
+      { transform: `translateY(${distance}px)` }, { transform: "translateY(0)" },
+    ], { duration: 600, easing: "cubic-bezier(.2,.8,.2,1)" }).finished);
+  }
+  await Promise.allSettled(animations);
+  if (!rows.isConnected) return;
+  status.textContent = "";
+  if (mine) document.querySelector("#your-rank").textContent = `Your position: #${mine.rank} · ${mine.score} pts`;
+  if (next) next.disabled = false;
 }
 
 function render(next) {
@@ -360,7 +409,7 @@ function render(next) {
       answers.innerHTML = answerCards(host);
     }
     const count = document.querySelector("#answer-count");
-    let countText = host ? `${state.answered} / ${state.count} answered` : `${state.points} pts`;
+    let countText = host ? `${state.answered} / ${state.count} answered` : `Up to ${state.maxPoints || state.points} pts`;
     if (state.phase === "reading") countText = "Read the question";
     if (state.phase === "reveal") countText = `${state.count - state.missed} / ${state.count} answered`;
     if (count.textContent !== countText) count.textContent = countText;
