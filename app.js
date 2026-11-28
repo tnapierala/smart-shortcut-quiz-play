@@ -224,16 +224,10 @@ function question(host) {
         <span id="clock-value"></span>
       </div>`}
       <h1>${escapeHtml(state.question.prompt)}</h1>
-      ${!reading ? `<div class="${revealed ? "round-results" : ""}">
-        <div id="answers" class="answers"></div>
-        ${revealed && state.ranking?.length ? roundScores() : ""}
-      </div>` : ""}
+      ${reading ? "" : '<div id="answers" class="answers"></div>'}
       <div class="question-actions">
         <p id="round-note" class="muted" aria-live="polite"></p>
-        ${host && revealed ? `<div class="result-actions">
-          <button class="button secondary" data-action="ranking">Show leaderboard</button>
-          <button class="button primary" data-action="advance">${nextQuestionLabel()}</button>
-        </div>` : ""}
+        ${host && revealed ? '<button class="button primary" data-action="ranking">Show points</button>' : ""}
       </div>
       ${revealed && host && state.missed ? `<div class="missed card"><strong>No answer · ${state.missed}</strong>
         <div class="voter-list">${voterChips(state.missedNames)}</div></div>` : ""}
@@ -244,21 +238,8 @@ function voterChips(names) {
   return names.map(name => `<span>${escapeHtml(name)}</span>`).join("");
 }
 
-function roundScores() {
-  const maximum = state.total * state.points;
-  return `
-    <section class="card round-scores" aria-labelledby="round-scores-heading">
-      <h2 id="round-scores-heading">Total points</h2>
-      <ol class="score-bars"${state.ranking.length > 5 ? ' tabindex="0" aria-label="Player scores"' : ""}>
-        ${state.ranking.map(({ id, name, score, rank }) => `
-          <li class="${id === state.me?.id ? "mine" : ""}">
-            <span class="place">#${rank}</span>
-            <strong>${escapeHtml(name)}</strong>
-            <span class="score">${score} <small>pts</small></span>
-            <span class="score-track" aria-hidden="true"><span style="width:${(score / maximum) * 100}%"></span></span>
-          </li>`).join("")}
-      </ol>
-    </section>`;
+function bar(value, maximum, kind) {
+  return `<span class="score-track ${kind}" aria-hidden="true"><span style="width:${(value / maximum) * 100}%"></span></span>`;
 }
 
 function answerCards(host) {
@@ -268,10 +249,11 @@ function answerCards(host) {
     const selected = state.selected === index;
     const canAnswer = !host && !revealed;
     const tag = canAnswer ? "button" : "div";
-    const votes = revealed ? state.votes[index] : null;
-    const label = [correct && "Correct answer", selected && "Your answer", votes !== null && `${votes} ${votes === 1 ? "vote" : "votes"}`].filter(Boolean).join(" · ");
+    const votes = revealed ? state.votes[index] : 0;
+    const label = [correct && "Correct answer", selected && "Your answer"].filter(Boolean).join(" · ");
     const breakdown = revealed ? `
-      <meter min="0" max="${Math.max(1, state.count)}" value="${votes}" aria-label="Votes for option ${letters[index]}"></meter>
+      <span class="vote-result">${votes} ${votes === 1 ? "vote" : "votes"}</span>
+      ${bar(votes, Math.max(1, state.count - state.missed), "vote-track")}
       ${host && votes ? `<span class="voter-list">${voterChips(state.voters[index])}</span>` : ""}
     ` : "";
     return `
@@ -288,7 +270,7 @@ function rankScreen(host) {
   return `
     <section class="phase rank-screen">
       <p class="eyebrow">${complete ? `${state.total} of ${state.total} questions complete` : `After question ${state.index + 1} of ${state.total}`}</p>
-      <h1>${complete ? "Final results" : "Leaderboard"}</h1>
+      <h1>${complete ? "Final results" : "Total points"}</h1>
       ${!host ? '<p id="your-rank" class="muted"></p>' : ""}
       <div id="podium"></div>
       <ol class="ranking" id="ranking" aria-label="Leaderboard"></ol>
@@ -318,7 +300,8 @@ function updateRank() {
   const elements = new Map(ranking.map(row => {
     const element = document.createElement("li");
     if (row.id === mine?.id) element.classList.add("mine");
-    element.innerHTML = `<span class="place">#${row.rank}</span><strong>${escapeHtml(row.name)}</strong><span class="score">${row.score} <small>pts</small></span>`;
+    element.innerHTML = `<span class="place">#${row.rank}</span><strong>${escapeHtml(row.name)}</strong><span class="score">${row.score} <small>pts</small></span>
+      ${bar(row.score, state.total * state.points, "ranking-track")}`;
     return [row.id, element];
   }));
   rows.replaceChildren(...orderBefore.map(id => elements.get(id)));
