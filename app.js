@@ -280,9 +280,7 @@ function roundGain(gain) {
   return `<span class="rank-gain"><strong>+${gain.points} pts</strong>${bonuses.length ? ` · ${bonuses.join(" · ")}` : ""}</span>`;
 }
 
-function crownsBadge(count) {
-  return `<span class="rank-crowns" aria-label="${count} ${count === 1 ? "crown" : "crowns"}"><span aria-hidden="true">👑</span> <span class="crown-count">${count}</span></span>`;
-}
+const leaderCrown = '<span class="leader-crown" role="img" aria-label="Current leader">👑</span>';
 
 function updateRank() {
   const rows = document.querySelector("#ranking");
@@ -293,11 +291,12 @@ function updateRank() {
     return;
   }
   const mine = ranking.find(entry => entry.id === state.me?.id);
+  const leaderId = state.leaderId ?? (ranking[0].score > 0 ? ranking[0].id : null);
   if (mine) document.querySelector("#your-rank").textContent = `Your position: #${mine.rank} · ${mine.score} pts`;
   if (state.phase === "finished") {
-    podium.innerHTML = `<div class="podium">${ranking.slice(0, 3).map(({ rank, name, score, crowns }, place) => `
+    podium.innerHTML = `<div class="podium">${ranking.slice(0, 3).map(({ id, rank, name, score }, place) => `
       <div class="podium-place place-${place + 1} podium-level-${rank}"><span class="podium-rank">#${rank}</span>
-      <strong>${escapeHtml(name)}</strong><span>${score} pts</span>${crownsBadge(crowns ?? 0)}</div>`).join("")}</div>`;
+      <strong>${escapeHtml(name)}</strong><span>${score} pts</span>${id === leaderId ? leaderCrown : ""}</div>`).join("")}</div>`;
   }
   const animate = !reducedMotion.matches && state.phase === "ranking" && ranking.every(row => row.previous);
   const maximum = state.total * (state.maxPoints || state.points);
@@ -307,9 +306,10 @@ function updateRank() {
     const gain = row.gain?.points ?? 0;
     const start = animate ? row.score - gain : row.score;
     const initialRank = animate ? row.previous.rank : row.rank;
-    const crowns = row.crowns ?? 0;
+    const crowned = row.id === (animate ? state.previousLeaderId : leaderId);
     element.innerHTML = `<span class="place">#${initialRank}</span><strong class="rank-name">${escapeHtml(row.name)}</strong>
-      <span class="rank-figures">${crownsBadge(crowns - (animate && gain > 0 ? 1 : 0))}
+      <span class="rank-figures">
+        ${state.phase === "ranking" ? `<span class="rank-crown-slot">${crowned ? leaderCrown : ""}</span>` : ""}
         <span class="score"><span class="point-total">${start}</span> <small>pts</small></span>
       </span>
       ${bar(start, maximum, "ranking-track")}
@@ -318,10 +318,10 @@ function updateRank() {
   });
   const initialOrder = animate ? entries.slice().sort((a, b) => a.row.previous.position - b.row.previous.position) : entries;
   rows.replaceChildren(...initialOrder.map(entry => entry.element));
-  if (animate) animateRanking(rows, entries, maximum, mine);
+  if (animate) animateRanking(rows, entries, maximum, mine, leaderId);
 }
 
-function animateRanking(rows, entries, maximum, mine) {
+function animateRanking(rows, entries, maximum, mine, leaderId) {
   const status = document.querySelector("#ranking-status");
   const next = document.querySelector(".rank-actions button");
   if (next) next.disabled = true;
@@ -341,27 +341,39 @@ function animateRanking(rows, entries, maximum, mine) {
       element.querySelector(".ranking-track > span").style.width = `${(current / maximum) * 100}%`;
     }
     if (progress < 1) requestAnimationFrame(tick);
-    else reorderRanking(rows, entries, status, next, mine);
+    else reorderRanking(rows, entries, status, next, mine, leaderId);
   }
   requestAnimationFrame(tick);
 }
 
-async function reorderRanking(rows, entries, status, next, mine) {
+async function reorderRanking(rows, entries, status, next, mine, leaderId) {
   const offsets = new Map(entries.map(({ element }) => [element, element.getBoundingClientRect().top]));
   rows.replaceChildren(...entries.map(entry => entry.element));
   const animations = [];
-  for (const { row, element, gain } of entries) {
+  for (const { row, element } of entries) {
     element.querySelector(".place").textContent = `#${row.rank}`;
-    const badge = element.querySelector(".rank-crowns");
-    badge.querySelector(".crown-count").textContent = row.crowns;
-    badge.setAttribute("aria-label", `${row.crowns} ${row.crowns === 1 ? "crown" : "crowns"}`);
-    if (gain > 0) badge.classList.add("crown-earned");
     const distance = offsets.get(element) - element.getBoundingClientRect().top;
     if (distance) animations.push(element.animate([
       { transform: `translateY(${distance}px)` }, { transform: "translateY(0)" },
     ], { duration: 600, easing: "cubic-bezier(.2,.8,.2,1)" }).finished);
   }
   await Promise.allSettled(animations);
+  if (!rows.isConnected) return;
+  const leader = entries.find(({ row }) => row.id === leaderId);
+  const crownSlot = leader?.element.querySelector(".rank-crown-slot");
+  const crown = rows.querySelector(".leader-crown");
+  if (crownSlot && !crown) {
+    crownSlot.innerHTML = leaderCrown;
+    crownSlot.firstElementChild.classList.add("crown-earned");
+  } else if (crownSlot && crown.parentElement !== crownSlot) {
+    const from = crown.getBoundingClientRect();
+    crownSlot.append(crown);
+    const to = crown.getBoundingClientRect();
+    await Promise.allSettled([crown.animate([
+      { transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` },
+      { transform: "translate(0, 0)" },
+    ], { duration: 480, easing: "cubic-bezier(.2,.8,.2,1)" }).finished]);
+  }
   if (!rows.isConnected) return;
   status.textContent = "";
   if (mine) document.querySelector("#your-rank").textContent = `Your position: #${mine.rank} · ${mine.score} pts`;

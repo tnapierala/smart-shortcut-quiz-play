@@ -145,7 +145,8 @@ button.answer:not(:disabled):hover, .answer.selected { border-color: #7552ce; ba
 .ranking .mine { border-color: #8f72d4; background: #f0eaff; }
 .rank-name { min-width: 0; }
 .rank-figures { display: flex; align-items: center; gap: clamp(6px, 2vw, 16px); }
-.rank-crowns { display: inline-flex; align-items: center; gap: 4px; font-size: .9rem; font-weight: 750; white-space: nowrap; }
+.rank-crown-slot { display: grid; place-items: center; width: 1.6rem; min-height: 1.4rem; }
+.leader-crown { display: inline-block; position: relative; z-index: 1; font-size: 1.25rem; line-height: 1.15; }
 .crown-earned { animation: crown-pop .48s ease-out both; }
 .rank-gain { grid-column: 2 / -1; color: var(--ink-soft); font-size: .875rem; }
 .rank-gain strong { color: var(--violet-deep); }
