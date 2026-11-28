@@ -125,6 +125,18 @@ button.answer:not(:disabled):hover, .answer.selected { border-color: #7552ce; ba
 .question-actions { flex-wrap: wrap; }
 .question-actions .primary { margin-left: auto; }
 .result-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-left: auto; }
+.round-results { display: grid; gap: 14px; align-items: start; }
+.round-scores { padding: 18px; }
+.score-bars { list-style: none; padding: 0; margin: .55rem 0 0; max-height: 20rem; overflow: auto; }
+.score-bars li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 5px 8px; padding: .48rem .32rem; border-radius: 8px; }
+.score-bars .mine { background: #f0eaff; }
+.score-bars strong { overflow-wrap: anywhere; }
+.score-track { grid-column: 2 / -1; display: block; width: 100%; height: 9px; border-radius: 9px; overflow: hidden; background: #e9e2f3; }
+.score-track > span { display: block; height: 100%; border-radius: inherit; background: var(--violet); transform-origin: left; animation: grow-score .52s ease-out both; }
+@keyframes grow-score { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (min-width: 900px) {
+  .round-results:has(.round-scores) { grid-template-columns: minmax(0, 2.15fr) minmax(240px, 1fr); }
+}
 
 .rank-screen { max-width: 900px; margin-inline: auto; }
 #podium:empty { display: none; }

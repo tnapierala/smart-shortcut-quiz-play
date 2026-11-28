@@ -224,7 +224,10 @@ function question(host) {
         <span id="clock-value"></span>
       </div>`}
       <h1>${escapeHtml(state.question.prompt)}</h1>
-      ${reading ? "" : '<div id="answers" class="answers"></div>'}
+      ${!reading ? `<div class="${revealed ? "round-results" : ""}">
+        <div id="answers" class="answers"></div>
+        ${revealed && state.ranking?.length ? roundScores() : ""}
+      </div>` : ""}
       <div class="question-actions">
         <p id="round-note" class="muted" aria-live="polite"></p>
         ${host && revealed ? `<div class="result-actions">
@@ -239,6 +242,23 @@ function question(host) {
 
 function voterChips(names) {
   return names.map(name => `<span>${escapeHtml(name)}</span>`).join("");
+}
+
+function roundScores() {
+  const maximum = state.total * state.points;
+  return `
+    <section class="card round-scores" aria-labelledby="round-scores-heading">
+      <h2 id="round-scores-heading">Total points</h2>
+      <ol class="score-bars"${state.ranking.length > 5 ? ' tabindex="0" aria-label="Player scores"' : ""}>
+        ${state.ranking.map(({ id, name, score, rank }) => `
+          <li class="${id === state.me?.id ? "mine" : ""}">
+            <span class="place">#${rank}</span>
+            <strong>${escapeHtml(name)}</strong>
+            <span class="score">${score} <small>pts</small></span>
+            <span class="score-track" aria-hidden="true"><span style="width:${(score / maximum) * 100}%"></span></span>
+          </li>`).join("")}
+      </ol>
+    </section>`;
 }
 
 function answerCards(host) {
