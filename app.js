@@ -119,7 +119,7 @@ function home(code = initialCode) {
             <label for="nickname">Nickname</label>
             <input id="nickname" name="nickname" required maxlength="48" placeholder="Your display name" autocomplete="nickname">
             <button class="button primary" type="submit">Join quiz</button>`}
-        </form><a class="presenter-link" href="${escapeHtml(pageUrl("presenter.html"))}">Presenter panel</a>` : `
+        </form>` : `
         <form id="host-form" class="card host-card">
           <div><h2>Host a quiz</h2><p class="muted">Create a room and share this screen with the group.</p></div>
           ${backendAvailable ? `
