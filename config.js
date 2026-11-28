@@ -1,3 +1,2 @@
-// Leave empty when the Node server also serves the HTML.
-// For GitHub Pages, enter the public HTTPS origin of the Node server.
-const LIVE_SERVER = "";
+// GitHub Pages sends quiz requests to this public API.
+const LIVE_SERVER = "https://smart-shortcut-quiz-api.studio-figur-2479.chatgpt.site";

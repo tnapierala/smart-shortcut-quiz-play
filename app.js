@@ -7,13 +7,14 @@ const urlParams = new URLSearchParams(location.search);
 const initialCode = (urlParams.get("room") || "").toUpperCase();
 const tunnelOrigin = urlParams.get("server") || "";
 const isFile = location.protocol === "file:";
+const presenterPage = document.body.dataset.view === "presenter";
 const isGitHubPages = location.hostname.endsWith(".github.io");
 const validTunnel = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(tunnelOrigin);
-const apiOrigin = (validTunnel ? tunnelOrigin : LIVE_SERVER).replace(/\/$/, "");
+const apiOrigin = (validTunnel ? tunnelOrigin : isGitHubPages ? LIVE_SERVER : "").replace(/\/$/, "");
 const backendAvailable = !isFile && (!isGitHubPages || (tunnelOrigin ? validTunnel : Boolean(apiOrigin)));
 const letters = "ABCD";
 const codePattern = /^[A-HJ-NP-Z2-9]{6}$/;
-const sessionKey = `shortcut-quiz-session:${apiOrigin}`;
+const sessionKey = `shortcut-quiz-session:${apiOrigin}:${presenterPage ? "host" : "player"}`;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let session;
 let state;
@@ -24,6 +25,7 @@ let previousRanking = [];
 let roundNotice;
 let shareBase = location.href;
 let homeMessage = "";
+let timerEnds = 0;
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({
@@ -55,6 +57,7 @@ function tell(message = "") {
 }
 
 async function request(action, input = {}, credential) {
+  const started = performance.now();
   const base = `${apiOrigin}/api/${action}`;
   const isState = action === "state";
   const isRead = isState || action === "info";
@@ -73,6 +76,10 @@ async function request(action, input = {}, credential) {
       status: data?.error ? response.status : null,
     });
   }
+  if (data.deadline) {
+    const received = performance.now();
+    data.timerEnds = received + data.deadline - data.serverNow - Math.min((received - started) / 2, 500);
+  }
   return data;
 }
 
@@ -80,24 +87,30 @@ function call(action, input = {}) {
   return request(action, { code: session?.code, ...input }, session?.token);
 }
 
+function pageUrl(path) {
+  const url = new URL(path, location.href);
+  if (validTunnel) url.searchParams.set("server", tunnelOrigin);
+  return url.href;
+}
+
 function home(code = initialCode) {
   const prefilled = backendAvailable && codePattern.test(code) ? code : "";
   screenKey = null;
   previousRanking = [];
-  connection.textContent = backendAvailable ? "Live quiz" : "Quiz homepage";
+  connection.textContent = presenterPage ? "Presenter panel" : backendAvailable ? "Live quiz" : "Quiz homepage";
   fullscreen.hidden = true;
   leave.hidden = true;
   screen.innerHTML = `
     <section class="welcome ${prefilled ? "is-invite" : ""}">
       <div class="hero">
         <div class="hero-art" aria-hidden="true"><span></span><span></span><span></span><b>?</b></div>
-        <p class="eyebrow">Interactive audience quiz</p>
+        <p class="eyebrow">${presenterPage ? "Presenter panel" : "Interactive audience quiz"}</p>
         <h1>Smart Shortcut<br>or <em>Mental Trap?</em></h1>
         <p class="intro">How do you stay in control of your thinking when you use AI?</p>
         <div class="hero-meta"><span>7 questions</span><span>100 pts per correct answer</span></div>
       </div>
       <div class="entry">
-        <form id="join-form" class="card join-card">
+        ${!presenterPage ? `<form id="join-form" class="card join-card">
           <h2>Join a quiz</h2>
           ${!backendAvailable ? '<p class="muted">Open the session link from your presenter or scan their QR code.</p>' : `
             <label for="room-code">Room code</label>
@@ -106,18 +119,19 @@ function home(code = initialCode) {
             <label for="nickname">Nickname</label>
             <input id="nickname" name="nickname" required maxlength="48" placeholder="Your display name" autocomplete="nickname">
             <button class="button primary" type="submit">Join quiz</button>`}
-        </form>
-        <section class="card host-card">
-          <div><h2>Presenting?</h2><p class="muted">Run the quiz and share your screen with the group.</p></div>
+        </form><a class="presenter-link" href="${escapeHtml(pageUrl("presenter.html"))}">Presenter panel</a>` : `
+        <form id="host-form" class="card host-card">
+          <div><h2>Host a quiz</h2><p class="muted">Create a room and share this screen with the group.</p></div>
           ${backendAvailable ? `
           <div id="presenter-auth" hidden>
             <label for="presenter-passcode">Presenter passcode</label>
             <input id="presenter-passcode" type="password" maxlength="256" autocomplete="off">
           </div>
-          <button class="button secondary" data-action="create">Host a quiz</button>
-          <button class="button quiet rehearsal" data-action="rehearse">Rehearse solo</button>
+          <button class="button primary" type="submit" name="mode" value="live">Host a quiz</button>
+          <button class="button quiet rehearsal" type="submit" name="mode" value="rehearsal">Rehearse solo</button>
           ` : '<p class="muted">Open your presenter link when the quiz server is running.</p>'}
-        </section>
+          <a class="presenter-link" href="${escapeHtml(pageUrl("index.html"))}">Participant page</a>
+        </form>`}
       </div>
     </section>`;
   tell(homeMessage);
@@ -133,9 +147,7 @@ function setHeader() {
 }
 
 function inviteUrl(withRoom = true) {
-  const url = new URL(shareBase);
-  url.search = "";
-  url.hash = "";
+  const url = new URL("index.html", shareBase);
   if (validTunnel) url.searchParams.set("server", tunnelOrigin);
   if (withRoom) url.searchParams.set("room", session.code);
   return url.href;
@@ -193,23 +205,40 @@ function lobby(host) {
     </section>`;
 }
 
+function nextQuestionLabel() {
+  return state.index + 1 === state.total ? "Show final results" : "Next question";
+}
+
 function question(host) {
+  const reading = state.phase === "reading";
   const revealed = state.phase === "reveal";
   const progress = `Question ${state.index + 1} of ${state.total}`;
   return `
     <section class="phase question ${host ? "presenter" : ""}">
       <div class="question-meta">
-        <p class="eyebrow">${progress}</p>
+        <p class="eyebrow">${revealed ? "Round results · " : ""}${progress}</p>
         <p class="muted" id="answer-count" aria-live="polite"></p>
       </div>
-      <progress class="progress" value="${state.index + 1}" max="${state.total}" aria-label="${progress}"></progress>
+      ${revealed ? "" : `<div class="round-clock">
+        <progress id="clock-bar" class="progress" value="${state.duration}" max="${state.duration}" aria-label="Time remaining"></progress>
+        <span id="clock-value"></span>
+      </div>`}
       <h1>${escapeHtml(state.question.prompt)}</h1>
-      <div id="answers" class="answers"></div>
+      ${reading ? "" : '<div id="answers" class="answers"></div>'}
       <div class="question-actions">
         <p id="round-note" class="muted" aria-live="polite"></p>
-        ${host ? `<button class="button primary" data-action="advance">${revealed ? "Show leaderboard" : "Reveal answer"}</button>` : ""}
+        ${host && revealed ? `<div class="result-actions">
+          <button class="button secondary" data-action="ranking">Show leaderboard</button>
+          <button class="button primary" data-action="advance">${nextQuestionLabel()}</button>
+        </div>` : ""}
       </div>
+      ${revealed && host && state.missed ? `<div class="missed card"><strong>No answer · ${state.missed}</strong>
+        <div class="voter-list">${voterChips(state.missedNames)}</div></div>` : ""}
     </section>`;
+}
+
+function voterChips(names) {
+  return names.map(name => `<span>${escapeHtml(name)}</span>`).join("");
 }
 
 function answerCards(host) {
@@ -219,20 +248,23 @@ function answerCards(host) {
     const selected = state.selected === index;
     const canAnswer = !host && !revealed;
     const tag = canAnswer ? "button" : "div";
-    const votes = revealed && host ? state.votes[index] : null;
+    const votes = revealed ? state.votes[index] : null;
     const label = [correct && "Correct answer", selected && "Your answer", votes !== null && `${votes} ${votes === 1 ? "vote" : "votes"}`].filter(Boolean).join(" · ");
+    const breakdown = revealed ? `
+      <meter min="0" max="${Math.max(1, state.count)}" value="${votes}" aria-label="Votes for option ${letters[index]}"></meter>
+      ${host && votes ? `<span class="voter-list">${voterChips(state.voters[index])}</span>` : ""}
+    ` : "";
     return `
       <${tag} class="answer answer-${index} ${correct ? "correct" : ""} ${selected ? "selected" : ""}"
         ${canAnswer ? `type="button" data-answer="${index}" ${state.selected !== null ? "disabled" : ""}` : ""}>
         <span class="letter">${letters[index]}</span>
-        <span>${escapeHtml(choice)}${label ? `<small>${label}</small>` : ""}</span>
+        <span class="answer-copy">${escapeHtml(choice)}${label ? `<small>${label}</small>` : ""}${breakdown}</span>
       </${tag}>`;
   }).join("");
 }
 
 function rankScreen(host) {
   const complete = state.phase === "finished";
-  const next = state.index + 1 === state.total ? "Show final results" : "Next question";
   return `
     <section class="phase rank-screen">
       <p class="eyebrow">${complete ? `${state.total} of ${state.total} questions complete` : `After question ${state.index + 1} of ${state.total}`}</p>
@@ -240,7 +272,7 @@ function rankScreen(host) {
       ${!host ? '<p id="your-rank" class="muted"></p>' : ""}
       <div id="podium"></div>
       <ol class="ranking" id="ranking" aria-label="Leaderboard"></ol>
-      ${host ? `<div class="rank-actions"><button class="button primary" data-action="${complete ? "again" : "advance"}">${complete ? "Back to home" : next}</button></div>` : ""}
+      ${host ? `<div class="rank-actions"><button class="button primary" data-action="${complete ? "again" : "advance"}">${complete ? "Back to panel" : nextQuestionLabel()}</button></div>` : ""}
     </section>`;
 }
 
@@ -286,13 +318,14 @@ function updateRank() {
 
 function render(next) {
   state = next;
+  timerEnds = state.timerEnds || 0;
   const host = session.role === "host";
   const key = `${session.code}:${state.phase}:${state.index}`;
   const changed = screenKey !== key;
   if (changed) {
     screenKey = key;
     if (state.phase === "lobby") screen.innerHTML = lobby(host);
-    if (state.phase === "question" || state.phase === "reveal") screen.innerHTML = question(host);
+    if (["reading", "question", "reveal"].includes(state.phase)) screen.innerHTML = question(host);
     if (state.phase === "ranking" || state.phase === "finished") {
       screen.innerHTML = rankScreen(host);
       updateRank();
@@ -316,25 +349,39 @@ function render(next) {
       players.innerHTML = state.names.map(name => `<span>${escapeHtml(name)}</span>`).join("");
     }
   }
-  if (state.phase === "question" || state.phase === "reveal") {
+  if (["reading", "question", "reveal"].includes(state.phase)) {
     const answers = document.querySelector("#answers");
     const selected = String(state.selected);
-    if (answers.dataset.selected !== selected) {
+    if (answers && answers.dataset.selected !== selected) {
       answers.dataset.selected = selected;
       answers.innerHTML = answerCards(host);
     }
     const count = document.querySelector("#answer-count");
-    const countText = host ? `${state.answered} / ${state.count} answered` : `${state.points} pts`;
+    let countText = host ? `${state.answered} / ${state.count} answered` : `${state.points} pts`;
+    if (state.phase === "reading") countText = "Read the question";
+    if (state.phase === "reveal") countText = `${state.count - state.missed} / ${state.count} answered`;
     if (count.textContent !== countText) count.textContent = countText;
     const note = document.querySelector("#round-note");
     let message = "Choose one answer.";
-    if (host) message = state.phase === "reveal" ? "Voting is closed." : "Give everyone time to answer.";
+    if (host) message = state.phase === "reveal" ? "Voting is closed." : "Results appear when everyone answers or time runs out.";
     else if (state.phase === "reveal") {
       message = state.earned ? `Correct! +${state.earned} points` : state.selected === null ? "Time to see the correct answer." : "0 points this round";
-    } else if (state.selected !== null) message = "Answer locked. Waiting for the host.";
+    } else if (state.selected !== null) message = "Answer locked. Waiting for the other players.";
+    if (state.phase === "reading") message = "Answer options appear after the countdown.";
     if (note.textContent !== message) note.textContent = message;
   }
   setHeader();
+  updateClock();
+}
+
+function updateClock() {
+  const clock = document.querySelector("#clock-bar");
+  if (!clock) return;
+  const remaining = Math.max(0, Math.min(state.duration, timerEnds - performance.now()));
+  const seconds = `${Math.ceil(remaining / 1000)}s`;
+  clock.value = remaining;
+  const label = document.querySelector("#clock-value");
+  if (label.textContent !== seconds) label.textContent = seconds;
 }
 
 async function enter(nextSession) {
@@ -406,6 +453,11 @@ async function perform(operation, trigger) {
 }
 
 screen.addEventListener("submit", event => {
+  if (event.target.id === "host-form") {
+    event.preventDefault();
+    perform(() => createRoom(event.submitter?.value === "rehearsal"), event.submitter);
+    return;
+  }
   if (event.target.id !== "join-form") return;
   event.preventDefault();
   const input = new FormData(event.target);
@@ -422,16 +474,18 @@ screen.addEventListener("click", event => {
   const button = event.target.closest("button");
   if (!button) return;
   if (button.dataset.answer !== undefined) {
+    if (timerEnds <= performance.now()) return;
     perform(async () => {
       render(await call("answer", { index: state.index, choice: Number(button.dataset.answer) }));
     }, button);
     return;
   }
   const actions = {
-    create: () => createRoom(false),
-    rehearse: () => createRoom(true),
     advance: async () => {
       render(await call("advance", { phase: state.phase, index: state.index }));
+    },
+    ranking: async () => {
+      render(await call("ranking", { index: state.index }));
     },
     copy: () => copyInvite(true),
     "copy-manual": () => copyInvite(false),
@@ -509,7 +563,7 @@ async function sync() {
       }
     }
   } finally {
-    setTimeout(sync, 950);
+    setTimeout(sync, state?.deadline ? 500 : 850);
   }
 }
 
@@ -534,3 +588,4 @@ async function start() {
 }
 
 start();
+setInterval(updateClock, 100);
