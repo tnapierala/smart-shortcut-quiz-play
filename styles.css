@@ -72,6 +72,12 @@ button:disabled { cursor: default; }
 #room-code { text-transform: uppercase; letter-spacing: .10em; }
 #room-code::placeholder { text-transform: none; letter-spacing: normal; }
 .join-card .primary { width: 100%; margin-top: 1.05rem; }
+.admin-card { display: grid; gap: 1.25rem; }
+.admin-card form + form { padding-top: 1.25rem; border-top: 1px solid var(--line); }
+.admin-card small { display: block; margin-top: .35rem; }
+.admin-card .secondary, #practice-link-output .quiet, .waiting .primary { margin-top: .85rem; }
+.admin-links { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem 1rem; }
+.join-card > .presenter-link { margin-top: 1rem; }
 .host-card h2, .join-card h2 { margin-bottom: .45rem; }
 .host-card p { margin-bottom: .75rem; }
 .host-card .primary { width: 100%; }

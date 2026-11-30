@@ -8,13 +8,17 @@ const initialCode = (urlParams.get("room") || "").toUpperCase();
 const tunnelOrigin = urlParams.get("server") || "";
 const isFile = location.protocol === "file:";
 const presenterPage = document.body.dataset.view === "presenter";
+const adminPage = presenterPage && urlParams.get("admin") === "1";
+const trialInvitation = presenterPage ? "" : new URLSearchParams(location.hash.slice(1)).get("trial") || "";
 const isGitHubPages = location.hostname.endsWith(".github.io");
 const validTunnel = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(tunnelOrigin);
-const apiOrigin = (validTunnel ? tunnelOrigin : isGitHubPages ? LIVE_SERVER : "").replace(/\/$/, "");
-const backendAvailable = !isFile && (!isGitHubPages || (tunnelOrigin ? validTunnel : Boolean(apiOrigin)));
+const tunnelPresenter = presenterPage && isGitHubPages && validTunnel;
+const apiOrigin = (isGitHubPages ? (!presenterPage && validTunnel ? tunnelOrigin : LIVE_SERVER) : "").replace(/\/$/, "");
+const backendAvailable = !isFile && !tunnelPresenter && (!isGitHubPages || (tunnelOrigin ? validTunnel : Boolean(apiOrigin)));
 const letters = "ABCD";
 const codePattern = /^[A-HJ-NP-Z2-9]{6}$/;
-const sessionKey = `shortcut-quiz-session:${apiOrigin}:${presenterPage ? "host" : "player"}`;
+const sessionMode = trialInvitation ? `trial:${trialInvitation}` : presenterPage ? "host" : "player";
+const sessionKey = `shortcut-quiz-session:${apiOrigin}:${sessionMode}`;
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
 let session;
 let state;
@@ -25,6 +29,7 @@ let roundNotice;
 let shareBase = location.href;
 let homeMessage = "";
 let timerEnds = 0;
+let adminSession;
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, character => ({
@@ -92,14 +97,65 @@ function pageUrl(path) {
   return url.href;
 }
 
+function adminCard() {
+  const back = `<a class="presenter-link" href="${escapeHtml(pageUrl("presenter.html"))}">Presenter panel</a>`;
+  if (!backendAvailable) return `<section class="card admin-card">
+    <h2>Admin</h2><p class="muted">Open Admin from your presenter panel when the quiz server is running.</p>
+    ${back}
+  </section>`;
+  if (!adminSession) return `<form id="admin-login" class="card join-card">
+    <h2>Admin sign-in</h2>
+    <label for="admin-passcode">Admin passcode</label>
+    <input id="admin-passcode" name="passcode" type="password" required maxlength="256" autocomplete="current-password">
+    <button class="button primary" type="submit">Sign in</button>
+    ${back}
+  </form>`;
+  return `<section class="card admin-card join-card">
+    <form id="admin-password">
+      <h2>Presenter password</h2>
+      <p id="password-status" class="muted">${adminSession.presenterPasswordSet ? "A presenter password is set." : "Set a password before hosting a quiz."}</p>
+      <label for="new-password">New presenter password</label>
+      <input id="new-password" name="password" type="password" required minlength="12" maxlength="256" autocomplete="new-password" aria-describedby="password-length">
+      <small id="password-length" class="muted">At least 12 characters.</small>
+      <label for="confirm-password">Confirm password</label>
+      <input id="confirm-password" name="confirmation" type="password" required minlength="12" maxlength="256" autocomplete="new-password">
+      <button class="button primary" type="submit">Save password</button>
+    </form>
+    <form id="admin-trial-link">
+      <h2>Practice link</h2>
+      <p class="muted">Share a 7-day link that lets the recipient try the quiz on their own.</p>
+      <button class="button secondary" type="submit">Create practice link</button>
+      <div id="practice-link-output" hidden>
+        <label for="practice-url" id="practice-link-label">Practice link</label>
+        <input id="practice-url" type="url" readonly>
+        <button class="button quiet" type="button" data-action="copy-practice">Copy practice link</button>
+      </div>
+    </form>
+    <div class="admin-links">${back}<button class="button quiet" type="button" data-action="admin-signout">Sign out</button></div>
+  </section>`;
+}
+
+function trialCard() {
+  return `<form id="trial-form" class="card join-card">
+    <h2>Try the quiz</h2>
+    ${backendAvailable ? `
+      <p class="muted">Answer each question and see your results alongside three sample players.</p>
+      <label for="nickname">Nickname</label>
+      <input id="nickname" name="nickname" required maxlength="48" placeholder="Your display name" autocomplete="nickname">
+      <button class="button primary" type="submit">Join practice</button>
+    ` : '<p class="muted">Open the practice link shared with you to start the quiz.</p>'}
+  </form>`;
+}
+
 function home(code = initialCode) {
   const prefilled = backendAvailable && codePattern.test(code) ? code : "";
   screenKey = null;
-  connection.textContent = presenterPage ? "Presenter panel" : backendAvailable ? "Live quiz" : "Quiz homepage";
+  connection.textContent = adminPage ? "Admin" : presenterPage ? "Presenter panel"
+    : trialInvitation ? "Practice quiz" : backendAvailable ? "Live quiz" : "Quiz homepage";
   fullscreen.hidden = true;
   leave.hidden = true;
   screen.innerHTML = `
-    <section class="welcome ${prefilled ? "is-invite" : ""}">
+    <section class="welcome ${prefilled || trialInvitation || adminPage ? "is-invite" : ""}">
       <div class="hero">
         <div class="hero-art" aria-hidden="true"><span></span><span></span><span></span><b>?</b></div>
         <p class="eyebrow">${presenterPage ? "Presenter panel" : "Interactive audience quiz"}</p>
@@ -108,7 +164,7 @@ function home(code = initialCode) {
         <div class="hero-meta"><span>7 questions</span><span>100 base points + speed bonuses</span></div>
       </div>
       <div class="entry">
-        ${!presenterPage ? `<form id="join-form" class="card join-card">
+        ${adminPage ? adminCard() : trialInvitation ? trialCard() : !presenterPage ? `<form id="join-form" class="card join-card">
           <h2>Join a quiz</h2>
           ${!backendAvailable ? '<p class="muted">Open the session link from your presenter or scan their QR code.</p>' : `
             <label for="room-code">Room code</label>
@@ -122,13 +178,17 @@ function home(code = initialCode) {
           <div><h2>Host a quiz</h2><p class="muted">Create a room and share this screen with the group.</p></div>
           ${backendAvailable ? `
           <div id="presenter-auth" hidden>
-            <label for="presenter-passcode">Presenter passcode</label>
-            <input id="presenter-passcode" type="password" maxlength="256" autocomplete="off">
+            <label for="presenter-passcode">Presenter password</label>
+            <input id="presenter-passcode" type="password" maxlength="256" autocomplete="current-password">
           </div>
           <button class="button primary" type="submit" name="mode" value="live">Host a quiz</button>
           <button class="button quiet rehearsal" type="submit" name="mode" value="rehearsal">Rehearse solo</button>
-          ` : '<p class="muted">Open your presenter link when the quiz server is running.</p>'}
-          <a class="presenter-link" href="${escapeHtml(pageUrl("index.html"))}">Participant page</a>
+          ` : tunnelPresenter ? `<p><a class="presenter-link" href="${tunnelOrigin}/presenter.html">Open the tunnel presenter panel</a></p>`
+            : '<p class="muted">Open your presenter link when the quiz server is running.</p>'}
+          <div class="admin-links">
+            <a class="presenter-link" href="${escapeHtml(pageUrl("index.html"))}">Participant page</a>
+            ${backendAvailable ? `<a class="presenter-link" href="${escapeHtml(pageUrl("presenter.html?admin=1"))}">Admin</a>` : ""}
+          </div>
         </form>`}
       </div>
     </section>`;
@@ -138,7 +198,8 @@ function home(code = initialCode) {
 }
 
 function setHeader() {
-  const label = state.rehearsal ? "Rehearsal" : session.role === "host" ? "Presenter view" : state.me.name;
+  const label = state.trial ? "Practice quiz" : state.rehearsal ? "Rehearsal"
+    : session.role === "host" ? "Presenter view" : state.me.name;
   if (connection.textContent !== label) connection.textContent = label;
   fullscreen.hidden = session.role !== "host" || !document.fullscreenEnabled;
   leave.hidden = false;
@@ -171,6 +232,12 @@ function drawQr() {
 }
 
 function lobby(host) {
+  if (state.trial) return `
+    <section class="card waiting centered phase">
+      <h1>Ready to practice, ${escapeHtml(state.me.name)}?</h1>
+      <p class="muted">Three sample players are ready. Start whenever you like.</p>
+      <button class="button primary" data-action="advance">Start practice</button>
+    </section>`;
   if (!host) return `
     <section class="card waiting centered phase">
       <span class="waiting-dot" aria-hidden="true"></span>
@@ -225,7 +292,7 @@ function question(host) {
       ${reading ? "" : '<div id="answers" class="answers"></div>'}
       <div class="question-actions">
         <p id="round-note" class="muted" aria-live="polite"></p>
-        ${host && revealed ? '<button class="button primary" data-action="ranking">Show points</button>' : ""}
+        ${(host || state.trial) && revealed ? '<button class="button primary" data-action="ranking">Show points</button>' : ""}
       </div>
       ${revealed && state.missed ? `<div class="missed card"><strong>No answer · ${state.missed}</strong></div>` : ""}
     </section>`;
@@ -267,7 +334,7 @@ function rankScreen(host) {
       ${!host ? '<p id="your-rank" class="muted"></p>' : ""}
       <div id="podium"></div>
       <ol class="ranking" id="ranking" aria-label="Leaderboard"></ol>
-      ${host ? `<div class="rank-actions"><button class="button primary" data-action="${complete ? "again" : "advance"}">${complete ? "Back to panel" : nextQuestionLabel()}</button></div>` : ""}
+      ${host || state.trial ? `<div class="rank-actions"><button class="button primary" data-action="${complete ? "again" : "advance"}">${complete ? state.trial ? "Practice again" : "Back to panel" : nextQuestionLabel()}</button></div>` : ""}
     </section>`;
 }
 
@@ -484,7 +551,8 @@ async function createRoom(rehearsal) {
   const auth = document.querySelector("#presenter-auth");
   const input = document.querySelector("#presenter-passcode");
   try {
-    const { hostPasscodeRequired } = await request("info");
+    const { hostPasscodeRequired, presenterPasswordSet } = await request("info");
+    if (presenterPasswordSet === false) throw new Error("Set your presenter password in Admin before hosting the quiz.");
     if (hostPasscodeRequired && auth.hidden) {
       auth.hidden = false;
       input.focus();
@@ -497,6 +565,31 @@ async function createRoom(rehearsal) {
       input.select();
     }
     throw error;
+  }
+}
+
+async function adminRequest(action, input) {
+  try {
+    return await request(action, input, adminSession?.token);
+  } catch (error) {
+    if (error.status === 404) throw new Error("Admin settings are unavailable on this quiz server.");
+    if (error.status === 401 && adminSession) {
+      adminSession = null;
+      home();
+      document.querySelector("#admin-passcode").focus();
+    }
+    throw error;
+  }
+}
+
+async function copyPracticeLink() {
+  const input = document.querySelector("#practice-url");
+  try {
+    await navigator.clipboard.writeText(input.value);
+    tell("Practice link copied.");
+  } catch {
+    input.select();
+    tell("Copy the selected practice link.");
   }
 }
 
@@ -517,6 +610,40 @@ async function perform(operation, trigger) {
 }
 
 screen.addEventListener("submit", event => {
+  const id = event.target.id;
+  if (["admin-login", "admin-password", "admin-trial-link"].includes(id)) {
+    event.preventDefault();
+    const input = new FormData(event.target);
+    perform(async () => {
+      if (id === "admin-login") {
+        adminSession = await adminRequest(id, { passcode: input.get("passcode") });
+        home();
+        document.querySelector("#new-password").focus();
+      } else if (id === "admin-password") {
+        const password = input.get("password");
+        if (password !== input.get("confirmation")) throw new Error("The passwords do not match.");
+        Object.assign(adminSession, await adminRequest(id, { password }));
+        event.target.reset();
+        document.querySelector("#password-status").textContent = "A presenter password is set.";
+        tell("Presenter password saved.");
+      } else {
+        const { token, expiresAt } = await adminRequest(id);
+        const link = new URL(pageUrl("index.html"));
+        link.hash = new URLSearchParams({ trial: token }).toString();
+        document.querySelector("#practice-url").value = link.href;
+        document.querySelector("#practice-link-label").textContent = `Practice link · expires ${new Date(expiresAt).toLocaleDateString()}`;
+        document.querySelector("#practice-link-output").hidden = false;
+        tell("Practice link ready to share.");
+      }
+    }, event.submitter);
+    return;
+  }
+  if (id === "trial-form") {
+    event.preventDefault();
+    const nickname = new FormData(event.target).get("nickname");
+    perform(async () => enter(await request("trial", { nickname, invitation: trialInvitation })), event.submitter);
+    return;
+  }
   if (event.target.id === "host-form") {
     event.preventDefault();
     perform(() => createRoom(event.submitter?.value === "rehearsal"), event.submitter);
@@ -553,7 +680,16 @@ screen.addEventListener("click", event => {
     },
     copy: () => copyInvite(true),
     "copy-manual": () => copyInvite(false),
-    again: () => exit(),
+    "copy-practice": copyPracticeLink,
+    "admin-signout": () => {
+      adminSession = null;
+      home();
+      document.querySelector("#admin-passcode").focus();
+    },
+    again: async () => {
+      if (state.trial) await call("close");
+      exit();
+    },
   };
   if (Object.hasOwn(actions, button.dataset.action)) perform(actions[button.dataset.action], button);
 });
@@ -572,9 +708,9 @@ async function copyInvite(withRoom) {
 }
 
 leave.addEventListener("click", () => {
-  if (busy) return;
-  if (session.role === "host" && state && state.phase !== "finished") {
-    if (!confirm("End the quiz for everyone in this room?")) return;
+  if (busy || !session) return;
+  if (state?.trial || (session.role === "host" && state && state.phase !== "finished")) {
+    if (!state.trial && !confirm("End the quiz for everyone in this room?")) return;
     perform(async () => {
       await call("close");
       exit();
@@ -633,7 +769,7 @@ async function sync() {
 
 async function start() {
   home();
-  const saved = backendAvailable ? getSavedSession() : null;
+  const saved = backendAvailable && !adminPage ? getSavedSession() : null;
   if (saved) {
     try {
       await enter(saved);
